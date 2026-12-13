@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giveaway Tracker</title>
+<style>
+  :root { --bg:#0f1419; --card:#192734; --line:#2b3b4b; --text:#e7e9ea; --muted:#8b98a5; --accent:#1d9bf0; --win:#00ba7c; --lose:#f4212e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); padding:20px; max-width:900px; margin-inline:auto; }
+  h1 { margin:0 0 16px; font-size:1.5rem; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:20px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .stat b { display:block; font-size:1.8rem; }
+  .stat span { color:var(--muted); font-size:.85rem; }
+  .win b { color:var(--win); }
+  form, .toolbar { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:20px; display:flex; gap:8px; flex-wrap:wrap; }
+  input, select, button { font:inherit; padding:9px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  input { flex:1 1 180px; }
+  button { background:var(--accent); border:none; color:#fff; cursor:pointer; font-weight:600; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden; }
+  th, td { padding:10px; text-align:left; border-bottom:1px solid var(--line); font-size:.92rem; }
+  th { color:var(--muted); font-weight:500; }
+  .tag { padding:2px 8px; border-radius:99px; font-size:.78rem; font-weight:600; }
+  .pending { background:#3a4654; } .won { background:var(--win); } .lost { background:var(--lose); }
+  a { color:var(--accent); }
+  .empty { color:var(--muted); text-align:center; padding:24px; }
+  #toast { position:fixed; bottom:20px; right:20px; background:var(--win); color:#fff; padding:12px 18px; border-radius:10px; display:none; font-weight:600; }
+</style>
+</head>
+<body>
+<h1>🎁 Giveaway Tracker</h1>
+
+<div class="stats">
+  <div class="stat"><b id="sEntered">0</b><span>Entered</span></div>
+  <div class="stat win"><b id="sWon">0</b><span>Won</span></div>
+  <div class="stat"><b id="sPending">0</b><span>Pending</span></div>
+  <div class="stat"><b id="sRate">0%</b><span>Win rate</span></div>
+</div>
+
+<div class="toolbar">
+  <div id="searches" style="display:flex;gap:6px;flex-wrap:wrap;width:100%;align-items:center">
+    <span style="color:var(--muted);font-size:.85rem">Find on X:</span>
+  </div>
+  <button type="button" class="ghost" id="notifBtn">Enable win notifications</button>
+  <button type="button" class="ghost" id="exportBtn">Export CSV</button>
+  <button type="button" class="ghost" id="clearBtn">Clear all</button>
+</div>
+
+<form id="addForm">
+  <input id="url" type="url" placeholder="Giveaway tweet link" required>
+  <input id="prize" type="text" placeholder="Prize" required>
+  <input id="ends" type="date" title="End date">
+  <button>Add entry</button>
+</form>
+
+<table>
+  <thead><tr><th>Prize</th><th>Link</th><th>Ends</th><th>Status</th><th>Actions</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div id="toast"></div>
+
+<script>
+const KEY = 'giveaway-entries-v1';
+let entries = [];
+try { entries = JSON.parse(localStorage.getItem(KEY)) || []; } catch(e) {}
+const $ = id => document.getElementById(id);
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch(e) {} };
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 4000);
+  if ('Notification' in window && Notification.permission === 'granted') new Notification(msg);
+}
+
+function render() {
+  const won = entries.filter(e => e.status === 'won').length;
+  const pending = entries.filter(e => e.status === 'pending').length;
+  $('sEntered').textContent = entries.length;
+  $('sWon').textContent = won;
+  $('sPending').textContent = pending;
+  $('sRate').textContent = entries.length ? Math.round(won / entries.length * 100) + '%' : '0%';
+  const tb = $('rows'); tb.innerHTML = '';
+  if (!entries.length) { tb.innerHTML = '<tr><td colspan="5" class="empty">No entries yet. Add one above.</td></tr>'; return; }
+  entries.forEach((e, i) => {
+    const tr = document.createElement('tr');
+    const link = document.createElement('a'); link.href = e.url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open';
+    const tag = `<span class="tag ${e.status}">${e.status}</span>`;
+    tr.innerHTML = `<td></td><td></td><td>${e.ends || '-'}</td><td>${tag}</td><td></td>`;
+    tr.children[0].textContent = e.prize;
+    tr.children[1].appendChild(link);
+    const act = tr.children[4];
+    [['won','Won'],['lost','Lost'],['pending','Reset'],['del','✕']].forEach(([k,l]) => {
+      const b = document.createElement('button'); b.className = 'ghost'; b.textContent = l; b.style.marginRight = '4px';
+      b.onclick = () => {
+        if (k === 'del') entries.splice(i, 1);
+        else { entries[i].status = k; if (k === 'won') toast('🎉 You won: ' + e.prize + ' (' + (entries.filter(x => x.status === 'won').length) + ' total wins)'); }
+        save(); render();
+      };
+      act.appendChild(b);
+    });
+    tb.appendChild(tr);
+  });
+}
+
+$('addForm').onsubmit = ev => {
+  ev.preventDefault();
+  entries.unshift({ url: $('url').value, prize: $('prize').value, ends: $('ends').value, status: 'pending', added: Date.now() });
+  save(); render(); ev.target.reset();
+};
+$('notifBtn').onclick = () => { if ('Notification' in window) Notification.requestPermission(); };
+$('clearBtn').onclick = () => { if (confirm('Delete all entries?')) { entries = []; save(); render(); } };
+$('exportBtn').onclick = () => {
+  const csv = 'prize,url,ends,status\n' + entries.map(e => [e.prize, e.url, e.ends, e.status].map(v => '"' + String(v || '').replace(/"/g, '""') + '"').join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = 'giveaways.csv'; a.click();
+};
+const TOPICS = ['Flipper Zero', 'LilyGO T-Embed', 'Raspberry Pi', 'gaming PC', 'GPU', 'mechanical keyboard', 'laptop', 'tech'];
+TOPICS.forEach(t => {
+  const a = document.createElement('a');
+  a.href = 'https://x.com/search?q=' + encodeURIComponent('(' + t + ') (giveaway OR "giving away" OR win) -filter:replies min_faves:50') + '&f=live';
+  a.target = '_blank'; a.rel = 'noopener';
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'ghost'; b.textContent = t;
+  a.appendChild(b); $('searches').appendChild(a);
+});
+render();
+</script>
+</body>
+</html>
